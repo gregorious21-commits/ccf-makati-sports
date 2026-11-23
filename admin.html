@@ -1262,8 +1262,10 @@ body{letter-spacing:0}
 .gd-find{margin:4px 0 12px;padding-top:0;border-top:0}
 .gd-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 /* Names fill the width: 2 columns on phones, 5-6 on laptops */
+/* The name gets its own line (skill and status sit under it), so it stays
+   readable once the status and remove button appear during a session. */
 .gd-roster-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,calc(50% - 4px)),1fr));gap:8px}
-@media(min-width:900px){#present-chips .chip{min-height:40px;font-size:13px}}
+@media(min-width:900px){.gd-roster-grid{grid-template-columns:repeat(auto-fill,minmax(184px,1fr))}#present-chips .chip{font-size:13px}}
 .gd-roster-fold summary{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;list-style:none;cursor:pointer;min-height:40px;font-weight:700;color:var(--text-1)}
 .gd-roster-fold summary::-webkit-details-marker{display:none}
 .gd-roster-fold summary em{font-style:normal;font-weight:500;font-size:12px;color:var(--text-3)}
@@ -1276,8 +1278,23 @@ body{letter-spacing:0}
 #present-chips .chip.on{background:var(--brand);border-color:var(--brand);color:#fff}
 #present-chips .chip.on span{color:rgba(255,255,255,.85)!important}
 #present-chips .chip.on .chip-ft{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.3);color:#fff}
-.chip-nm{flex:1;min-width:0;white-space:normal;line-height:1.2;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;padding:4px 0}
-.chip-sk{font-size:11px;font-weight:600;color:var(--text-3);flex:none}
+.chip-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:6px 0}
+.chip-nm{white-space:normal;line-height:1.2;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.chip-meta{display:flex;flex-wrap:wrap;gap:0 6px;font-size:11px;font-weight:600;line-height:1.3}
+.chip-sk,.chip-st{font-size:11px;font-weight:600;color:var(--text-3)}
+#present-chips .chip-ft{margin-left:0;font-size:11px;padding:5px 6px;flex:none}
+#present-chips .chip-x{margin-left:0;margin-right:-2px;width:26px;height:26px;flex:none}
+#present-chips .chip.on .chip-x{color:#fff;opacity:.85}
+/* Phones (2 narrow columns): name across the full chip, then skill/status on
+   the left with the star and remove buttons on the right. */
+@media(max-width:899px){
+  #present-chips .chip{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:4px 6px;padding:8px 8px 6px 10px}
+  #present-chips .chip-main{display:contents}
+  #present-chips .chip-nm{grid-column:1/-1;grid-row:1}
+  #present-chips .chip-meta{grid-column:1;grid-row:2}
+  #present-chips .chip-ft{grid-column:2;grid-row:2}
+  #present-chips .chip-x{grid-column:3;grid-row:2}
+}
 .gd-legend{font-size:12px;color:var(--text-3);margin-top:10px}
 .gd-setup summary{display:flex;align-items:center;gap:8px;list-style:none;cursor:pointer;min-height:44px}
 .gd-setup summary::-webkit-details-marker{display:none}
@@ -4288,19 +4305,19 @@ function renderGameDay(){
       const inQueue = pbSession.queue.some(q => q.pid === p.id);
       if (onCourt){
         cssClass += ' on';
-        statusTag = ` <span style="font-size:9px;color:var(--gr);">on ${onCourt.name}</span>`;
+        statusTag = ` <span class="chip-st" style="color:var(--gr);">on ${onCourt.name}</span>`;
       } else if (inQueue){
         cssClass += ' on';
-        statusTag = ` <span style="font-size:9px;color:var(--gold2);">in queue</span>`;
+        statusTag = ` <span class="chip-st" style="color:var(--gold2);">in queue</span>`;
       } else {
-        statusTag = ` <span style="font-size:9px;color:var(--tx3);">+ add</span>`;
+        statusTag = ` <span class="chip-st" style="color:var(--tx3);">+ add</span>`;
       }
     } else if (teamsLive){
       const inA=bbRotation.teamA.includes(p.id), inB=bbRotation.teamB.includes(p.id), inBench=bbRotation.bench.includes(p.id);
-      if (inA){ cssClass+=' on'; statusTag=` <span style="font-size:9px;color:var(--success);">Team A</span>`; }
-      else if (inB){ cssClass+=' on'; statusTag=` <span style="font-size:9px;color:#3B82F6;">Team B</span>`; }
-      else if (inBench){ cssClass+=' on'; statusTag=` <span style="font-size:9px;color:var(--tx3);">Bench</span>`; }
-      else statusTag=` <span style="font-size:9px;color:var(--tx3);">+ add</span>`;
+      if (inA){ cssClass+=' on'; statusTag=` <span class="chip-st" style="color:var(--success);">Team A</span>`; }
+      else if (inB){ cssClass+=' on'; statusTag=` <span class="chip-st" style="color:#3B82F6;">Team B</span>`; }
+      else if (inBench){ cssClass+=' on'; statusTag=` <span class="chip-st" style="color:var(--tx3);">Bench</span>`; }
+      else statusTag=` <span class="chip-st" style="color:var(--tx3);">+ add</span>`;
     } else {
       if (presentIds.includes(p.id)) cssClass += ' on';
     }
@@ -4312,7 +4329,7 @@ function renderGameDay(){
     const ftBtn = ftReg
       ? `<button type="button" class="chip-ft ${ftOn?'ft-on':''}" onclick="event.stopPropagation();toggleFirstTimerGd('${ftReg.id}',${!ftOn})" data-tip="${ftOn?'Remove new-player tag':'Mark as new player'}"><i class="ti ti-star${ftOn?'-filled':''}"></i>${ftOn?' 1st':''}</button>`
       : '';
-    return `<div class="${cssClass}" id="chip-${p.id}" data-pid="${p.id}" onclick="togglePresent('${p.id}')"><span class="chip-nm">${feedEsc(p.firstName)} ${feedEsc(p.lastName)}</span>${skTag}${statusTag}${ftBtn}${
+    return `<div class="${cssClass}" id="chip-${p.id}" data-pid="${p.id}" onclick="togglePresent('${p.id}')"><span class="chip-main"><span class="chip-nm">${feedEsc(p.firstName)} ${feedEsc(p.lastName)}</span>${skTag||statusTag?`<span class="chip-meta">${skTag}${statusTag}</span>`:''}</span>${ftBtn}${
       (sessionLive || teamsLive) && (cssClass.indexOf(' on') > -1)
         ? `<button type="button" class="chip-x" onclick="event.stopPropagation(); removeFromLiveSession('${p.id}')" data-tip="Remove from session">×</button>`
         : ''
