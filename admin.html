@@ -4633,6 +4633,11 @@ const SKILL_LABEL = { newbie:'Beginner', intermediate:'Intermediate', expert:'Ex
 // Each entry is an array of tier keys (e.g. ['intermediate','expert']) —
 // empty array = Open/any skill. A court can pool 1, 2, or all 3 tiers.
 let _pbSetupTiers = [];
+// Per-court "keep levels in separate games" (only matters when a court has 2+ levels).
+let _pbSetupSeparate = [];
+const PB_SEPARATE_LABEL = 'Keep levels in separate games';
+const PB_SEPARATE_TIP = 'Each game on this court uses one level only (for example 4 beginners, then 4 intermediates), taking turns. If a level has fewer than 4 players here, the court mixes levels so nobody is left out.';
+function _pbToggleSetupSeparate(i, checked){ _pbSetupSeparate[i] = !!checked; pbRenderCourtTierSetup(); }
 function pbRenderCourtTierSetup(){
   const el = document.getElementById('pb-court-tier-setup');
   const countSel = document.getElementById('pb-courts');
@@ -4650,6 +4655,9 @@ function pbRenderCourtTierSetup(){
       <span style="font-size:12px;color:var(--tx2);min-width:60px">Court ${i+1}</span>
       ${boxes}
       <span style="font-size:10px;color:var(--tx3)">${picked.length?'':'(Open — any skill)'}</span>
+      ${picked.length>=2 ? `<label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tx);font-weight:600;cursor:pointer;flex-basis:100%;min-height:32px" data-tip="${PB_SEPARATE_TIP}">
+        <input type="checkbox" ${_pbSetupSeparate[i]?'checked':''} onchange="_pbToggleSetupSeparate(${i},this.checked)">${PB_SEPARATE_LABEL}
+      </label>` : ''}
     </div>`;
   }).join('');
 }
@@ -4770,7 +4778,19 @@ function pbSeedCourtsByTier(presentIdsList, courtCount, seedMode){
 
   tiers.forEach((tierList, ci) => {
     if (!tierList.length) return; // Open court — handled in the pass below
-    const matching = pool.filter(pid => tierList.includes(pbSkill(pid)));
+    let matching = pool.filter(pid => tierList.includes(pbSkill(pid)));
+    // "Keep levels in separate games": the first game is one level only. The
+    // level that fewest other courts serve goes first (e.g. beginners, who
+    // only have this court). Skipped when a level has under 4 players here.
+    if (_pbSetupSeparate[ci] && tierList.length > 1){
+      const totalOf = t => presentIdsList.filter(pid => pbSkill(pid) === t).length;
+      if (!tierList.some(t => { const n = totalOf(t); return n > 0 && n < 4; })){
+        const servedBy = t => tiers.filter(l => l.includes(t)).length;
+        const ready = tierList.filter(t => pool.filter(pid => pbSkill(pid) === t).length >= 4)
+                              .sort((a,b) => servedBy(a) - servedBy(b));
+        matching = ready.length ? pool.filter(pid => pbSkill(pid) === ready[0]) : [];
+      }
+    }
     const { groups } = chunk4(seedPlayers(matching, seedMode));
     if (groups[0]){ courtSeed[ci]=groups[0]; take(groups[0]); }
   });
@@ -5230,7 +5250,7 @@ function startPickleballSession(){
     // Manual: every court starts empty, every player goes in the queue.
     courts = [];
     for (let i = 0; i < courtCount; i++){
-      courts.push({ id:'C'+(i+1), name:'Court '+(i+1), teamA:[], teamB:[], scoreA:0, scoreB:0, startedAt:Date.now(), warmupEndsAt:null, pickingWarmup:false, skillTier:_pbSetupTiers[i]||[] });
+      courts.push({ id:'C'+(i+1), name:'Court '+(i+1), teamA:[], teamB:[], scoreA:0, scoreB:0, startedAt:Date.now(), warmupEndsAt:null, pickingWarmup:false, skillTier:_pbSetupTiers[i]||[], separateTiers:!!_pbSetupSeparate[i] });
     }
     queue = presentIds.map(pid => ({ pid, lastResult: null }));
   } else if (partnerMode === 'fixed' && Object.keys(fixedPairs).length >= 4){
@@ -5264,11 +5284,11 @@ function startPickleballSession(){
     courts = courtPairs.map(([pA, pB], i) => ({
       id:'C'+(i+1), name:'Court '+(i+1),
       teamA: pA.slice(0,2), teamB: pB.slice(0,2),
-      scoreA:0, scoreB:0, startedAt:Date.now(), warmupEndsAt:null, pickingWarmup:false, skillTier:_pbSetupTiers[i]||[]
+      scoreA:0, scoreB:0, startedAt:Date.now(), warmupEndsAt:null, pickingWarmup:false, skillTier:_pbSetupTiers[i]||[], separateTiers:!!_pbSetupSeparate[i]
     }));
     // Pad courts up to courtCount if fewer pairs filled them
     while (courts.length < courtCount)
-      courts.push({ id:'C'+(courts.length+1), name:'Court '+(courts.length+1), teamA:[], teamB:[], scoreA:0, scoreB:0, startedAt:Date.now(), warmupEndsAt:null, pickingWarmup:false, skillTier:_pbSetupTiers[courts.length]||[] });
+      courts.push({ id:'C'+(courts.length+1), name:'Court '+(courts.length+1), teamA:[], teamB:[], scoreA:0, scoreB:0, startedAt:Date.now(), warmupEndsAt:null, pickingWarmup:false, skillTier:_pbSetupTiers[courts.length]||[], separateTiers:!!_pbSetupSeparate[courts.length] });
     queue = queuePairs.flat().map(pid => ({ pid, lastResult: null }));
   } else {
     // Auto-seed (random or by skill) — respects each court's assigned tier
@@ -5281,7 +5301,7 @@ function startPickleballSession(){
       teamB: seed ? seed.slice(2,4) : [],
       scoreA:0, scoreB:0,
       startedAt: Date.now(),
-      warmupEndsAt: null, pickingWarmup: false, skillTier: tiers[i]
+      warmupEndsAt: null, pickingWarmup: false, skillTier: tiers[i], separateTiers: !!_pbSetupSeparate[i]
     }));
     const placed = new Set(courtSeed.filter(Boolean).flat());
     queue = presentIds.filter(pid => !placed.has(pid)).map(pid=>({pid, lastResult:null}));
@@ -5362,8 +5382,7 @@ function pbPreviewUpNext(){
   let remaining = pbSession.queue.map(q=>({...q}));
   const upNext = new Set();
   pbSession.courts.forEach(c => {
-    const tiers = c.skillTier;
-    const pool = (tiers && tiers.length ? remaining.filter(q=>tiers.includes(pbEffectiveSkill(q.pid))) : remaining.slice());
+    const pool = pbCourtPool(c, remaining);
     if (pool.length < 4) return;
     const picked = pullNextFour(pbSession.style, pool);
     if (!picked || picked.length < 4) return;
@@ -5426,9 +5445,10 @@ function renderPballSession(){
         <div class="court-format">${fmtLabel}</div>
     </div>
       <details class="court-settings">
-        <summary>Court settings${courtTiers.length?' · '+courtTiers.map(t=>SKILL_LABEL[t]).join(' + '):''}</summary>
+        <summary>Court settings${courtTiers.length?' · '+courtTiers.map(t=>SKILL_LABEL[t]).join(' + ')+(courtTiers.length>=2&&c.separateTiers?' · separate games':''):''}</summary>
         <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center" data-tip="Changes only affect who's auto-pulled next — anyone already on this court stays put">${tierBoxes}</div>
+          ${courtTiers.length>=2 ? `<label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--tx);cursor:pointer;min-height:32px" data-tip="${PB_SEPARATE_TIP}"><input type="checkbox" ${c.separateTiers?'checked':''} onchange="pbToggleCourtSeparate('${c.id}',this.checked)">${PB_SEPARATE_LABEL}</label>` : ''}
           <select class="fi" style="font-size:12px;padding:6px 8px" data-tip="This court's target — overrides the session default" onchange="pbSetCourtFormat('${c.id}',this.value)">${fmtOpts}</select>
         </div>
       </details>
@@ -5716,10 +5736,41 @@ function pbSetScore(courtId, team, value){
 // apply unchanged, just scoped to matching players — then removes exactly
 // the chosen players from the real queue. Everyone waiting for a different
 // tier is left untouched, still in place, still able to fill their own court.
+// Who a court may pull from the given waiting list.
+//  - Open court: everyone.
+//  - Court with levels: only those levels.
+//  - Court with 2+ levels and "Keep levels in separate games": ONE level per
+//    game. Among the levels with 4 waiting, the level of whoever would be
+//    picked first from the whole list goes next, so the levels take turns
+//    fairly. If no level has 4 waiting the court waits. If a level has fewer
+//    than 4 players in the whole session it could never fill a game, so the
+//    court goes back to mixing levels and nobody is left out.
+function pbCourtPool(court, queue){
+  const tiers = court && Array.isArray(court.skillTier) ? court.skillTier : [];
+  if (!tiers.length) return queue.slice();
+  const eligible = queue.filter(q => tiers.includes(pbEffectiveSkill(q.pid)));
+  if (!court.separateTiers || tiers.length < 2) return eligible;
+  const everyone = pbSession.queue.map(q => q.pid).concat(pbSession.courts.flatMap(c => [...(c.teamA||[]), ...(c.teamB||[])]));
+  const totalOf = t => everyone.filter(pid => pbEffectiveSkill(pid) === t).length;
+  if (tiers.some(t => { const n = totalOf(t); return n > 0 && n < 4; })) return eligible;
+  const ofTier = t => eligible.filter(q => pbEffectiveSkill(q.pid) === t);
+  const ready = tiers.filter(t => ofTier(t).length >= 4);
+  if (!ready.length) return [];
+  if (ready.length === 1) return ofTier(ready[0]);
+  const lead = pullNextFour(pbSession.style, eligible.map(q => ({...q})))[0];
+  const leadTier = lead ? pbEffectiveSkill(lead) : '';
+  return ofTier(ready.includes(leadTier) ? leadTier : ready[0]);
+}
+function pbToggleCourtSeparate(courtId, checked){
+  if (!pbSession) return;
+  const c = pbSession.courts.find(x=>x.id===courtId); if (!c) return;
+  c.separateTiers = !!checked;
+  renderPballSession();
+  touchSharedSession();
+  toast(c.name + (checked ? ': one level per game from the next game' : ': levels can mix again'));
+}
 function pbPullForCourt(court){
-  const tiers = court && court.skillTier;
-  const pool = (tiers && tiers.length ? pbSession.queue.filter(q => tiers.includes(pbEffectiveSkill(q.pid))) : pbSession.queue)
-    .map(q => ({...q}));
+  const pool = pbCourtPool(court, pbSession.queue).map(q => ({...q}));
   const next = pullNextFour(pbSession.style, pool);
   if (next.length === 4){
     const chosen = new Set(next);

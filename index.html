@@ -9136,12 +9136,30 @@ function lqPullNextFour(pb, style, queue){
 
 // Who goes on each court next, per the same rules the admin uses. Courts whose
 // pool has fewer than 4 waiting report how many more are needed.
+// Same rule as the admin's pbCourtPool: a court with 2+ levels and "keep
+// levels in separate games" makes each game from one level only.
+function lqCourtPool(c, queue, pb){
+  const tiers=Array.isArray(c.skillTier)?c.skillTier:[];
+  if(!tiers.length) return queue.slice();
+  const eligible=queue.filter(q=>tiers.includes(lqEffectiveSkill(q.pid,pb)));
+  if(!c.separateTiers || tiers.length<2) return eligible;
+  const everyone=(pb.queue||[]).map(q=>q.pid).concat((pb.courts||[]).flatMap(x=>[...(x.teamA||[]),...(x.teamB||[])]));
+  const totalOf=t=>everyone.filter(pid=>lqEffectiveSkill(pid,pb)===t).length;
+  if(tiers.some(t=>{const n=totalOf(t);return n>0&&n<4;})) return eligible;
+  const ofTier=t=>eligible.filter(q=>lqEffectiveSkill(q.pid,pb)===t);
+  const ready=tiers.filter(t=>ofTier(t).length>=4);
+  if(!ready.length) return [];
+  if(ready.length===1) return ofTier(ready[0]);
+  const lead=(lqPullNextFour(pb, pb.style, eligible.map(q=>({...q})))||[])[0];
+  const leadTier=lead?lqEffectiveSkill(lead,pb):'';
+  return ofTier(ready.includes(leadTier)?leadTier:ready[0]);
+}
 function lqPreviewNextByCourt(pb){
   let remaining=(pb.queue||[]).map(q=>({...q}));
   const out={};
   (pb.courts||[]).forEach(c=>{
     const tiers=Array.isArray(c.skillTier)&&c.skillTier.length?c.skillTier:null;
-    const pool=tiers?remaining.filter(q=>tiers.includes(lqEffectiveSkill(q.pid,pb))):remaining.slice();
+    const pool=lqCourtPool(c, remaining, pb);
     if(pool.length<4){ out[c.name]={pids:pool.map(q=>q.pid), short:4-pool.length, tiered:!!tiers}; return; }
     const picked=(lqPullNextFour(pb, pb.style, pool)||[]).filter(Boolean);
     if(picked.length<4){ out[c.name]={pids:pool.map(q=>q.pid).slice(0,4), short:0, tiered:!!tiers}; return; }
